@@ -1,0 +1,17 @@
+.venv
+**/__pycache__
+**/*.pyc
+*.db
+.pytest_cache/
+.DS_Store
+
+frontend/node_modules
+frontend/.next
+frontend/tsconfig.tsbuildinfo
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+.cursor/
