@@ -1,0 +1,1 @@
+-- Optional baseline rows for db/test.db. Pytest resets data each test; keep empty.

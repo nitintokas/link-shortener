@@ -22,11 +22,20 @@ docker compose up -d --build
 
 ## Tests
 
+API tests use the committed SQLite file **[`db/test.db`](db/test.db)** (same tables and indexes as dev Postgres). Pytest copies that file per test; **Docker is not required** for `pytest`. Local dev still uses Postgres (`blink`) via Compose.
+
+Schema lives in [`db/schema.sql`](db/schema.sql) (Postgres) and [`db/schema.sqlite.sql`](db/schema.sqlite.sql) (SQLite). Rebuild the test database after schema changes:
+
 ```bash
-# API (Postgres on localhost:5432, user/db blink)
+python scripts/build_test_db.py
+```
+
+```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/pytest
+```
 
+```bash
 # Frontend
 cd frontend && npm ci && npm test
 ```
