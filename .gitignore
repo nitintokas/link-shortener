@@ -2,6 +2,7 @@
 **/__pycache__
 **/*.pyc
 *.db
+!db/test.db
 .pytest_cache/
 .DS_Store
 

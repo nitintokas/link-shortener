@@ -1,29 +1,30 @@
-import os
 import re
+import sqlite3
 from datetime import datetime
 
-import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
 from app.base62 import ALPHABET, encode
+from app.db import connection
+from app.links import set_next_link_id
 
 SLUG_RE = re.compile(r"^[0-9a-zA-Z]+$")
 SHORT_URL_RE = re.compile(r"^localhost:8000/[0-9a-zA-Z]+$")
 
 
 def _link_id(slug: str) -> int:
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+    with connection() as conn:
         row = conn.execute("SELECT id FROM links WHERE slug = %s", (slug,)).fetchone()
     assert row is not None
-    return int(row[0])
+    return int(row["id"])
 
 
 def _click_row_count() -> int:
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        row = conn.execute("SELECT count(*) FROM link_clicks").fetchone()
+    with connection() as conn:
+        row = conn.execute("SELECT count(*) AS count FROM link_clicks").fetchone()
     assert row is not None
-    return int(row[0])
+    return int(row["count"])
 
 
 def _decode(slug: str) -> int:
@@ -34,10 +35,10 @@ def _decode(slug: str) -> int:
 
 
 def _link_count() -> int:
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        row = conn.execute("SELECT count(*) FROM links").fetchone()
+    with connection() as conn:
+        row = conn.execute("SELECT count(*) AS count FROM links").fetchone()
     assert row is not None
-    return int(row[0])
+    return int(row["count"])
 
 
 def test_create_link_returns_short_url(client: TestClient) -> None:
@@ -187,7 +188,7 @@ def test_database_error_does_not_redirect(
     slug = created.json()["slug"]
 
     def fail(slug: str, ip_address: str, user_agent: str) -> str:
-        raise psycopg.OperationalError("database unavailable")
+        raise sqlite3.OperationalError("database unavailable")
 
     monkeypatch.setattr("app.routers.redirect.open_link", fail)
     response = client.get(f"/{slug}")
@@ -242,28 +243,22 @@ def test_accepts_url_of_2048_characters(client: TestClient) -> None:
 
 
 def test_links_slug_has_unique_index(client: TestClient) -> None:
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        row = conn.execute(
-            """
-            SELECT indexdef
-            FROM pg_indexes
-            WHERE schemaname = 'public'
-              AND tablename = 'links'
-              AND indexname = 'links_slug_idx'
-            """
-        ).fetchone()
-    assert row is not None
-    indexdef = str(row[0])
-    assert "UNIQUE" in indexdef.upper()
-    assert "(slug)" in indexdef
+    with connection() as conn:
+        indexes = conn.execute("PRAGMA index_list(links)").fetchall()
+    slug_index = next(
+        (item for item in indexes if item["name"] == "links_slug_idx"),
+        None,
+    )
+    assert slug_index is not None
+    assert int(slug_index["unique"]) == 1
 
 
 @pytest.mark.parametrize("reserved", ["api", "docs", "redoc"])
 def test_skips_reserved_slug(client: TestClient, reserved: str) -> None:
     target = _decode(reserved)
     assert encode(target) == reserved
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
-        conn.execute("SELECT setval('links_id_seq', %s, false)", (target,))
+    with connection() as conn:
+        set_next_link_id(conn, target)
     response = client.post("/api/links", json={"long_url": "https://example.com/reserved"})
     assert response.status_code == 201
     body = response.json()

@@ -1,10 +1,8 @@
 from typing import Any
 from urllib.parse import urlparse
 
-import psycopg
-
 from app.base62 import encode
-from app.db import connection
+from app.db import DbConnection, connection, is_sqlite
 
 RESERVED_SLUGS = frozenset({"api", "docs", "redoc", "openapi.json"})
 MAX_LONG_URL_LENGTH = 2048
@@ -27,7 +25,7 @@ def create_link(long_url: str) -> dict[str, Any]:
         row = conn.execute(
             """
             INSERT INTO links (id, slug, long_url, created_at)
-            VALUES (%s, %s, %s, now())
+            VALUES (%s, %s, %s, CURRENT_TIMESTAMP)
             RETURNING slug, long_url, click_count, created_at, last_clicked_at
             """,
             (link_id, slug, long_url),
@@ -55,7 +53,7 @@ def open_link(slug: str, ip_address: str, user_agent: str) -> str | None:
             """
             UPDATE links
             SET click_count = click_count + 1,
-                last_clicked_at = now()
+                last_clicked_at = CURRENT_TIMESTAMP
             WHERE slug = %s
             RETURNING id, long_url
             """,
@@ -93,12 +91,32 @@ def list_clicks(slug: str) -> list[dict[str, Any]] | None:
         return list(rows)
 
 
-def _allocate_slug(conn: psycopg.Connection) -> tuple[int, str]:
+def _allocate_slug(conn: DbConnection) -> tuple[int, str]:
     while True:
-        row = conn.execute("SELECT nextval('links_id_seq') AS id").fetchone()
-        if row is None:
-            raise RuntimeError("nextval returned no id")
-        link_id = int(row["id"])
+        link_id = _next_link_id(conn)
         slug = encode(link_id)
         if slug not in RESERVED_SLUGS:
             return link_id, slug
+
+
+def _next_link_id(conn: DbConnection) -> int:
+    if is_sqlite():
+        row = conn.execute(
+            """
+            UPDATE links_id_seq
+            SET next_id = next_id + 1
+            RETURNING next_id - 1 AS id
+            """
+        ).fetchone()
+    else:
+        row = conn.execute("SELECT nextval('links_id_seq') AS id").fetchone()
+    if row is None:
+        raise RuntimeError("could not allocate link id")
+    return int(row["id"])
+
+
+def set_next_link_id(conn: DbConnection, link_id: int) -> None:
+    if is_sqlite():
+        conn.execute("UPDATE links_id_seq SET next_id = %s", (link_id,))
+    else:
+        conn.execute("SELECT setval('links_id_seq', %s, false)", (link_id,))

@@ -44,7 +44,9 @@ FastAPI will own a few single-segment paths, and every base62 string is some int
 
 ## Data model
 
-Created in `init_schema` on API startup. Types are Postgres.
+DDL is stored in the repo: [`db/schema.sql`](../../../db/schema.sql) for Postgres (loaded by `init_schema` on API startup) and [`db/schema.sqlite.sql`](../../../db/schema.sqlite.sql) for the pytest file [`db/test.db`](../../../db/test.db). Keep both schemas logically in sync; rebuild `test.db` with `scripts/build_test_db.py` after changes.
+
+Postgres types at runtime:
 
 `links`
 
